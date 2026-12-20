@@ -159,7 +159,8 @@ def attach_metadata(records: pd.DataFrame, data_dir: Path = DATA_DIR) -> pd.Data
         out.append(part)
     df = pd.concat(out, ignore_index=True)
     if "condition" in df:
-        df["condition"] = df["condition"].fillna("n/a")
+        # "none" (ne "n/a": pandas "n/a" pri čitanju CSV-a pretvara u NaN)
+        df["condition"] = df["condition"].fillna("none")
     return df.sort_values(["cohort", "subject_id", "night"]).reset_index(drop=True)
 
 
@@ -198,6 +199,23 @@ def scan_records(records: pd.DataFrame) -> pd.DataFrame:
     out = pd.concat([records.reset_index(drop=True), pd.DataFrame(info)], axis=1)
     out["duration_h"] = out["duration_s"] / 3600
     return out
+
+
+def load_records(cache: bool = True) -> pd.DataFrame:
+    """Tablica snimki s metapodacima i podacima iz zaglavlja (zaglavlja se
+    spremaju u ``cache/records_scan.csv``, pa je ponovno učitavanje brzo)."""
+    records = attach_metadata(build_records_table())
+    path = CACHE_DIR / "records_scan.csv"
+    cols = ["sfreq", "duration_s", "duration_h", "n_channels", "has_eeg",
+            "n_annotations", "hyp_offset_s", "hyp_end_s", "onsets_on_epoch_grid"]
+    if cache and path.exists():
+        scan = pd.read_csv(path)
+    else:
+        scan = scan_records(records)[["record_id", *cols]]
+        if cache:
+            CACHE_DIR.mkdir(exist_ok=True)
+            scan.to_csv(path, index=False)
+    return records.merge(scan, on="record_id", validate="one_to_one")
 
 
 # --------------------------------------------------------------------------- #
